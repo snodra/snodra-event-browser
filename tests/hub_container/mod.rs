@@ -1,5 +1,6 @@
 //! A real server for the tests: a `snodra-server` container from the server's image
-//! (`SNODRA_SERVER_IMAGE`, default `snodra-server:dev`), configured by its `SNODRA_SERVER_*`
+//! (`SNODRA_SERVER_IMAGE`, named in full, for example `snodra/snodra-server:0.8.0`: nothing is
+//! tagged locally and the default below is only a developer's own build), configured by its `SNODRA_SERVER_*`
 //! variables, with its gRPC and HTTP ports mapped on the loopback. This repository depends on the
 //! server's image, never on its source.
 //! Needs Docker.

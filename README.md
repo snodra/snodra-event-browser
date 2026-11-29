@@ -92,8 +92,11 @@ edited, not duplicated. **Re-run all jobs** on a run that released does nothing,
 moved to its release commit. If the failure needs a change to the code, that version is never
 finished: the next `fix` releases the next patch.
 
-The end-to-end tests run against the hub image pinned in `.github/workflows/ci.yml`. The repository
-variable `SNODRA_SERVER_VERSION`, when set, overrides it.
+The end-to-end tests run against the hub image pinned in `.github/workflows/ci.yml` (Snodra Server 0.8.0 or
+later: its schema catalogue is on, and the browser declares a contract for each of its five queries). They take the
+image by name from `SNODRA_SERVER_IMAGE`, for example `SNODRA_SERVER_IMAGE=snodra/snodra-server:0.8.0 cargo test
+--all-features -- --test-threads=1`; nothing is tagged locally. The repository variable `SNODRA_SERVER_VERSION`, when
+set, overrides the pin.
 
 ## License
 

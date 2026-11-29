@@ -57,6 +57,8 @@ jobs:
 
   test:
     runs-on: ubuntu-latest
+    env:
+      SNODRA_SERVER_IMAGE: snodra/snodra-server:${{ vars.SNODRA_SERVER_VERSION || '0.8.0' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -67,13 +69,12 @@ jobs:
           registry: docker.io
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
-      # The repository variable SNODRA_SERVER_VERSION, when set, overrides the hub version pinned here.
+      # Hub 0.8.0 or later: its schema catalogue is on, and the browser declares the contracts of its
+      # five queries. The repository variable SNODRA_SERVER_VERSION, when set, overrides the version
+      # pinned here. The tests take the image by name (SNODRA_SERVER_IMAGE): nothing is tagged.
       - name: the server image the end-to-end tests need
-        env:
-          SERVER: snodra/snodra-server:${{ vars.SNODRA_SERVER_VERSION || '0.6.0' }}
         run: |
-          docker pull "$SERVER"
-          docker tag "$SERVER" snodra-server:dev
+          docker pull "$SNODRA_SERVER_IMAGE"
           docker logout docker.io
       - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master, 2026-11-23
         with:
