@@ -52,6 +52,10 @@ docker run --rm \
 | `SNODRA_EVENT_BROWSER_*` | sources, page size, tail buffering, retention |
 | `SNODRA_OTLP_ENDPOINT` | traces and metrics (`snodra_event_browser_*`) |
 
+The browser declares a contract for each of its five queries, so it registers on a hub with its schema catalogue on
+(the default of Snodra Server 0.7.0 and later). Version 0.3.3 and earlier declare none and need the hub's
+`SNODRA_SERVER_CATALOG=off`.
+
 Without Kafka the browser still starts and serves the sources it knows; an Events route answers only
 while a browser is registered on that server.
 
