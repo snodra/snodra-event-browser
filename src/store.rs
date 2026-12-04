@@ -2,28 +2,39 @@
 //! the library's event-store add-ons and reads each of them). Only this module knows the
 //! add-ons and their settings; everything else sees an [`EventBrowser`].
 //!
-//! - `kafka` (the default, and the only one today): the Kafka add-on's browser alone
-//!   ([`KafkaBrowser::open`]: no producer), with the add-on's own settings as
-//!   [`KafkaConfig::from_vars`] reads them: `SNODRA_KAFKA_BOOTSTRAP` (default `kafka:19092`) and
-//!   any librdkafka property for every client as `SNODRA_KAFKA_PROPERTY_<NAME>`, the name in
-//!   capitals with `_` for `.` and `__` for `_`
-//!   (`SNODRA_KAFKA_PROPERTY_SECURITY_PROTOCOL=SASL_PLAINTEXT` sets `security.protocol`). The
-//!   add-on refuses the properties it fixes itself (`group.id`, ...).
+//! - `kafka` (the default): the Kafka add-on's browser alone ([`KafkaBrowser::open`]: no
+//!   producer), with the add-on's own settings as [`KafkaConfig::from_vars`] reads them:
+//!   `SNODRA_KAFKA_BOOTSTRAP` (default `kafka:19092`) and any librdkafka property for every
+//!   client as `SNODRA_KAFKA_PROPERTY_<NAME>`, the name in capitals with `_` for `.` and `__`
+//!   for `_` (`SNODRA_KAFKA_PROPERTY_SECURITY_PROTOCOL=SASL_PLAINTEXT` sets
+//!   `security.protocol`). The add-on refuses the properties it fixes itself (`group.id`, ...).
+//! - `rabbitmq-streams`: the RabbitMQ Streams add-on's browser alone ([`RabbitBrowser::open`]:
+//!   no publisher), with the add-on's own settings as [`RabbitConfig::from_vars`] reads them:
+//!   `SNODRA_RABBITMQ_HOSTS` (default `rabbitmq`), `SNODRA_RABBITMQ_PORT`, `_VIRTUAL_HOST`,
+//!   `_USERNAME`, `_PASSWORD` (or `_PASSWORD_FILE`), `_TLS` with `_TLS_CA_FILE`,
+//!   `_LOAD_BALANCER`, `_MANAGEMENT_URL` with its credentials (the lag view lists the live
+//!   readers only through it) and `_KNOWN_SUBSCRIPTIONS` (subscriptions the lag view always
+//!   lists). The browser's bounds are set on the same configuration.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use snodra_messaging::event_store::browse::{BrowseSettings, EventBrowser};
 use snodra_messaging_kafka::{KafkaBrowser, KafkaConfig};
+use snodra_messaging_rabbitmq::{RabbitBrowser, RabbitConfig};
 
 /// The event stores this browser reads (`SNODRA_EVENT_STORE`).
-pub const KNOWN: [&str; 1] = [snodra_messaging_kafka::NAME];
+pub const KNOWN: [&str; 2] = [
+    snodra_messaging_kafka::NAME,
+    snodra_messaging_rabbitmq::NAME,
+];
 
 /// The event store chosen and its connection. Its `Debug` never prints a property's value (a
 /// password, for example): the add-on's configuration shows the names only.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StoreSettings {
     Kafka(KafkaConfig),
+    RabbitmqStreams(RabbitConfig),
 }
 
 impl StoreSettings {
@@ -38,6 +49,10 @@ impl StoreSettings {
             snodra_messaging_kafka::NAME => Ok(StoreSettings::Kafka(KafkaConfig::from_vars(
                 vars.iter().map(|(k, v)| (k.clone(), v.clone())),
             ))),
+            snodra_messaging_rabbitmq::NAME => Ok(StoreSettings::RabbitmqStreams(
+                RabbitConfig::from_vars(vars.iter().map(|(k, v)| (k.clone(), v.clone())))
+                    .map_err(|e| e.to_string())?,
+            )),
             other => Err(format!(
                 "SNODRA_EVENT_STORE={} is not an event store this browser reads; known: {}",
                 snodra_messaging::event_store::browse::quoted(other),
@@ -50,6 +65,7 @@ impl StoreSettings {
     pub fn name(&self) -> &'static str {
         match self {
             StoreSettings::Kafka(_) => snodra_messaging_kafka::NAME,
+            StoreSettings::RabbitmqStreams(_) => snodra_messaging_rabbitmq::NAME,
         }
     }
 
@@ -59,6 +75,11 @@ impl StoreSettings {
         match self {
             StoreSettings::Kafka(config) => {
                 let browser = KafkaBrowser::open(&config.clone().browse(browse))
+                    .map_err(|e| e.to_string())?;
+                Ok(Arc::new(browser))
+            }
+            StoreSettings::RabbitmqStreams(config) => {
+                let browser = RabbitBrowser::open(&config.clone().browse(browse))
                     .map_err(|e| e.to_string())?;
                 Ok(Arc::new(browser))
             }
@@ -82,6 +103,7 @@ mod tests {
     fn kafka(settings: &StoreSettings) -> &KafkaConfig {
         match settings {
             StoreSettings::Kafka(config) => config,
+            other => panic!("not a Kafka store: {other:?}"),
         }
     }
 
@@ -109,11 +131,29 @@ mod tests {
     }
 
     #[test]
-    fn an_unknown_event_store_names_the_known_ones() {
-        let err = store(&[("SNODRA_EVENT_STORE", "rabbitmq-streams")]).unwrap_err();
+    fn rabbitmq_streams_is_a_known_store() {
+        let settings = store(&[
+            ("SNODRA_EVENT_STORE", "rabbitmq-streams"),
+            ("SNODRA_RABBITMQ_PASSWORD", "a-test-password"),
+        ])
+        .unwrap();
+        assert_eq!(settings.name(), "rabbitmq-streams");
+        assert!(!format!("{settings:?}").contains("a-test-password"));
+        assert!(settings.open(BrowseSettings::default()).is_ok());
+        let err = store(&[
+            ("SNODRA_EVENT_STORE", "rabbitmq-streams"),
+            ("SNODRA_RABBITMQ_PORT", "not-a-port"),
+        ])
+        .unwrap_err();
+        assert!(err.contains("SNODRA_RABBITMQ_PORT"), "{err}");
+    }
+
+    #[test]
+    fn an_unknown_store_is_refused_naming_the_known_ones() {
+        let err = store(&[("SNODRA_EVENT_STORE", "unknown")]).unwrap_err();
         assert_eq!(
             err,
-            "SNODRA_EVENT_STORE=\"rabbitmq-streams\" is not an event store this browser reads; known: kafka"
+            "SNODRA_EVENT_STORE=\"unknown\" is not an event store this browser reads; known: kafka, rabbitmq-streams"
         );
         let long = "x".repeat(500);
         let err = store(&[("SNODRA_EVENT_STORE", &long)]).unwrap_err();

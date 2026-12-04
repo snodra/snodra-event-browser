@@ -173,6 +173,157 @@ impl Sse {
 }
 
 #[tokio::test]
+async fn search_get_sources_lag_and_tail_answer_over_rabbitmq_streams() {
+    use snodra_messaging_rabbitmq::{RabbitConfig, RabbitEventStore};
+    use testcontainers::core::{CmdWaitFor, ExecCommand, IntoContainerPort, WaitFor};
+    use testcontainers::{GenericImage, ImageExt};
+
+    let source = format!("events-{}", uuid::Uuid::new_v4());
+    let rabbit = GenericImage::new("rabbitmq", "4.4.0-management")
+        .with_exposed_port(5552.tcp())
+        .with_wait_for(WaitFor::message_on_stdout("Server startup complete"))
+        .with_copy_to(
+            "/etc/rabbitmq/enabled_plugins",
+            b"[rabbitmq_stream].\n".to_vec(),
+        )
+        .with_container_name(format!("browser-{source}"))
+        .start()
+        .await
+        .expect("rabbitmq container");
+    rabbit
+        .exec(
+            ExecCommand::new([
+                "rabbitmq-streams",
+                "add_super_stream",
+                &source,
+                "--partitions",
+                "1",
+            ])
+            .with_cmd_ready_condition(CmdWaitFor::exit_code(0)),
+        )
+        .await
+        .unwrap();
+    let port = rabbit.get_host_port_ipv4(5552.tcp()).await.unwrap();
+    let host = format!("127.0.0.1:{port}");
+    // Reach this single node through its mapped port, not its container-only advertised host.
+    let store = RabbitEventStore::new(RabbitConfig::new(&host).load_balancer(true)).unwrap();
+    let outgoing = |id, ty, key| OutgoingEvent {
+        source: source.clone(),
+        ..event(id, ty, key, "c-1", r#"{"total":42}"#)
+    };
+    for (id, ty, key) in [
+        ("r-1", "orders.Placed", "order-1"),
+        ("r-2", "orders.Placed", "order-2"),
+        ("r-3", "orders.Shipped", "order-1"),
+    ] {
+        store.publish(&outgoing(id, ty, key)).await.unwrap();
+    }
+    let subscriber = "orders.projector";
+    let mut sub = store
+        .subscribe(SubscriptionSpec {
+            name: subscriber.into(),
+            source: source.clone(),
+        })
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            if let SubscriptionEvent::Delivery(d) = sub.next().await.unwrap() {
+                sub.ack(&d.segment, &d.position).unwrap();
+                break;
+            }
+        }
+    })
+    .await
+    .expect("a delivery to acknowledge");
+    sub.close().await;
+
+    let settings = Settings::from_vars(
+        &[
+            ("SNODRA_EVENT_STORE", "rabbitmq-streams"),
+            ("SNODRA_RABBITMQ_HOSTS", host.as_str()),
+            ("SNODRA_RABBITMQ_LOAD_BALANCER", "true"),
+            ("SNODRA_RABBITMQ_KNOWN_SUBSCRIPTIONS", subscriber),
+            ("SNODRA_EVENT_BROWSER_SOURCES", source.as_str()),
+            ("SNODRA_EVENT_BROWSER_HEALTH_LISTEN", "off"),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.into(), v.into()))
+        .collect(),
+    )
+    .unwrap();
+    let hub = hub().await;
+    let http = hub.http;
+    let config = snodra_messaging::Config::new(
+        snodra_event_browser::SERVICE,
+        &format!("static://{}", hub.grpc),
+    );
+    let (stop, stopped) = oneshot::channel::<()>();
+    let browser = tokio::spawn(snodra_event_browser::run(config, settings, async {
+        let _ = stopped.await;
+    }));
+    until(http, "/api/v1/version", "the browser installed", |_, v| {
+        v["eventBrowser"]["installed"] == true
+    })
+    .await;
+
+    let (status, page) = get(
+        http,
+        "/api/v1/events?type=orders.Placed&key=order-1",
+        Some(TOKEN),
+    )
+    .await;
+    assert_eq!(status, 200, "{page}");
+    assert_eq!(ids(&page), ["r-1"]);
+    let summary = &page["results"][0];
+    let detail = format!(
+        "/api/v1/events/{source}/{}/{}",
+        summary["segment"].as_str().unwrap(),
+        summary["position"].as_str().unwrap()
+    );
+    let (status, record) = get(http, &detail, Some(TOKEN)).await;
+    assert_eq!(status, 200, "{record}");
+    assert_eq!(record["headers"]["id"], "r-1");
+    assert_eq!(record["payload"], r#"{"total":42}"#);
+    let (status, sources) = get(http, "/api/v1/events/sources", Some(TOKEN)).await;
+    assert_eq!(status, 200, "{sources}");
+    let listed = &sources["sources"][0];
+    assert_eq!(listed["source"], source);
+    assert_eq!(listed["segments"].as_array().unwrap().len(), 1);
+    let (status, lag) = get(http, "/api/v1/events/lag", Some(TOKEN)).await;
+    assert_eq!(status, 200, "{lag}");
+    let projector = &lag["subscriptions"][0];
+    assert_eq!(projector["subscription"], subscriber, "{lag}");
+    assert_eq!(projector["segments"][0]["committed"], "1");
+    assert!(projector["lag"].as_u64().unwrap() >= 2, "{lag}");
+
+    let mut tail = sse(http, "/api/v1/events/tail?type=orders.*").await;
+    assert_eq!(tail.status, 200);
+    assert_eq!(tail.next(Duration::from_secs(10)).await.unwrap().0, "start");
+    store
+        .publish(&outgoing("r-4", "orders.Cancelled", "order-2"))
+        .await
+        .unwrap();
+    let (name, data) = tail
+        .next(Duration::from_secs(10))
+        .await
+        .expect("the new event");
+    assert_eq!(name, "record", "{data}");
+    assert_eq!(
+        serde_json::from_str::<Value>(&data).unwrap()["headers"]["id"],
+        "r-4"
+    );
+    drop(tail);
+    stop.send(()).unwrap();
+    tokio::time::timeout(Duration::from_secs(30), browser)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    store.close().await;
+}
+
+#[tokio::test]
 async fn the_dashboard_reads_kafka_through_the_hub_and_the_browser() {
     let kafka = Kafka::default().start().await.expect("kafka container");
     let port = kafka.get_host_port_ipv4(apache::KAFKA_PORT).await.unwrap();

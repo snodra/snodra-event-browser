@@ -29,11 +29,13 @@ store it reads.
 The dashboard's Events page appears as soon as one browser is registered, and disappears when it is
 gone. The browser only reads; it never writes to the event store.
 
-- **Sources**: every Kafka topic the event store holds, with lag.
+- **Sources**: every source the event store holds (a Kafka topic, a RabbitMQ Streams super stream), with its
+  segments and lag.
 - **Search**: newest first across every segment of a source, paged by cursor.
 - **Record**: one event with its headers, and its payload when the caller's token allows it.
 - **Tail**: a streaming query that follows new records live.
-- **One store per browser**: Kafka is the only event store this browser reads today (`SNODRA_EVENT_STORE=kafka`, the default). Several browsers can serve several servers.
+- **One store per browser**: `SNODRA_EVENT_STORE` picks the event store: `kafka` (the default) or
+  `rabbitmq-streams`. Several browsers can serve several servers.
 
 ## Run it
 
@@ -41,14 +43,20 @@ gone. The browser only reads; it never writes to the event store.
 docker run --rm \
   -e SNODRA_SERVER_ADDRESS=static://snodra-server:7000 \
   -e SNODRA_KAFKA_BOOTSTRAP=kafka:9092 \
-  snodra/snodra-event-browser:0.3.4
+  snodra/snodra-event-browser:0.4.0
 ```
+
+A RabbitMQ Streams event store instead of Kafka: the same image, with
+`SNODRA_EVENT_STORE=rabbitmq-streams` and the add-on's `SNODRA_RABBITMQ_*` settings
+(`SNODRA_RABBITMQ_HOSTS=rabbitmq` for the default broker).
 
 | Setting | What it is |
 |---|---|
 | `SNODRA_SERVER_ADDRESS` | the server's gRPC target (`static://host:port`, a list, or `dns:///name:port`) |
 | `SNODRA_SERVER_TOKEN_FILE`, `SNODRA_SERVER_TLS*` | credentials and TLS for a secured server |
-| `SNODRA_KAFKA_BOOTSTRAP` | the event store's Kafka bootstrap |
+| `SNODRA_EVENT_STORE` | the store it reads: `kafka` (the default) or `rabbitmq-streams` |
+| `SNODRA_KAFKA_BOOTSTRAP` | the Kafka event store's bootstrap |
+| `SNODRA_RABBITMQ_*` | the RabbitMQ Streams add-on's settings: `_HOSTS`, `_PORT`, `_VIRTUAL_HOST`, `_USERNAME`, `_PASSWORD` (`_PASSWORD_FILE`), `_TLS` with `_TLS_CA_FILE`, `_LOAD_BALANCER`, `_MANAGEMENT_URL` with its credentials (the lag view needs it to list live readers) and `_KNOWN_SUBSCRIPTIONS` |
 | `SNODRA_EVENT_BROWSER_*` | sources, page size, tail buffering, retention |
 | `SNODRA_OTLP_ENDPOINT` | traces and metrics (`snodra_event_browser_*`) |
 
@@ -56,8 +64,8 @@ The browser declares a contract for each of its five queries, so it registers on
 (the default of Snodra Server 0.7.0 and later). Version 0.3.3 and earlier declare none and need the hub's
 `SNODRA_SERVER_CATALOG=off`.
 
-Without Kafka the browser still starts and serves the sources it knows; an Events route answers only
-while a browser is registered on that server.
+While its event store does not answer, the browser still starts and serves the sources it knows; an
+Events route answers only while a browser is registered on that server.
 
 ## Documentation
 
