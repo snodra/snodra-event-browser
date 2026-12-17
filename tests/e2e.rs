@@ -373,7 +373,7 @@ async fn the_dashboard_reads_kafka_through_the_hub_and_the_browser() {
     let hub = hub().await;
     let (grpc, http) = (hub.grpc, hub.http);
     let vars: BTreeMap<String, String> = [
-        ("SNODRA_KAFKA_BOOTSTRAP", bootstrap.as_str()),
+        ("SNODRA_KAFKA_BOOTSTRAP_SERVERS", bootstrap.as_str()),
         ("SNODRA_EVENT_BROWSER_MAX_TAILS", "1"),
         ("SNODRA_EVENT_BROWSER_LAG_INTERVAL_MS", "1000"),
         // The lag metric runs only with an endpoint (nothing is exported in the test: no meter

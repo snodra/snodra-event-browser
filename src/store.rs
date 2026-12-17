@@ -4,8 +4,9 @@
 //!
 //! - `kafka` (the default): the Kafka add-on's browser alone ([`KafkaBrowser::open`]: no
 //!   producer), with the add-on's own settings as [`KafkaConfig::from_vars`] reads them:
-//!   `SNODRA_KAFKA_BOOTSTRAP` (default `kafka:19092`) and any librdkafka property for every
-//!   client as `SNODRA_KAFKA_PROPERTY_<NAME>`, the name in capitals with `_` for `.` and `__`
+//!   `SNODRA_KAFKA_BOOTSTRAP_SERVERS` (default `broker:19092`; the old `SNODRA_KAFKA_BOOTSTRAP`
+//!   is refused naming it) and any librdkafka property for every client as
+//!   `SNODRA_KAFKA_PROPERTY_<NAME>`, the name in capitals with `_` for `.` and `__`
 //!   for `_` (`SNODRA_KAFKA_PROPERTY_SECURITY_PROTOCOL=SASL_PLAINTEXT` sets
 //!   `security.protocol`). The add-on refuses the properties it fixes itself (`group.id`, ...).
 //! - `rabbitmq-streams`: the RabbitMQ Streams add-on's browser alone ([`RabbitBrowser::open`]:
@@ -29,6 +30,13 @@ pub const KNOWN: [&str; 2] = [
     snodra_messaging_rabbitmq::NAME,
 ];
 
+/// The Kafka bootstrap servers' shared variable (`SNODRA_KAFKA_BOOTSTRAP_SERVERS`).
+const BOOTSTRAP_SERVERS_VAR: &str = "SNODRA_KAFKA_BOOTSTRAP_SERVERS";
+/// The old Kafka bootstrap variable, refused naming the shared one.
+const OLD_BOOTSTRAP_VAR: &str = "SNODRA_KAFKA_BOOTSTRAP";
+/// The bootstrap servers when `SNODRA_KAFKA_BOOTSTRAP_SERVERS` is unset.
+const DEFAULT_BOOTSTRAP_SERVERS: &str = "broker:19092";
+
 /// The event store chosen and its connection. Its `Debug` never prints a property's value (a
 /// password, for example): the add-on's configuration shows the names only.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -46,9 +54,24 @@ impl StoreSettings {
     ) -> Result<Self, String> {
         let name = get("SNODRA_EVENT_STORE").unwrap_or_else(|| KNOWN[0].to_string());
         match name.as_str() {
-            snodra_messaging_kafka::NAME => Ok(StoreSettings::Kafka(KafkaConfig::from_vars(
-                vars.iter().map(|(k, v)| (k.clone(), v.clone())),
-            ))),
+            snodra_messaging_kafka::NAME => {
+                if get(OLD_BOOTSTRAP_VAR).is_some() {
+                    return Err(format!(
+                        "{OLD_BOOTSTRAP_VAR} is no longer read, use {BOOTSTRAP_SERVERS_VAR}"
+                    ));
+                }
+                // The library the browser is built against still reads the old variable name:
+                // translate the shared name onto it, with the suite's default.
+                let mut vars = vars.clone();
+                vars.remove(OLD_BOOTSTRAP_VAR);
+                vars.remove(BOOTSTRAP_SERVERS_VAR);
+                vars.insert(
+                    OLD_BOOTSTRAP_VAR.to_string(),
+                    get(BOOTSTRAP_SERVERS_VAR)
+                        .unwrap_or_else(|| DEFAULT_BOOTSTRAP_SERVERS.to_string()),
+                );
+                Ok(StoreSettings::Kafka(KafkaConfig::from_vars(vars)))
+            }
             snodra_messaging_rabbitmq::NAME => Ok(StoreSettings::RabbitmqStreams(
                 RabbitConfig::from_vars(vars.iter().map(|(k, v)| (k.clone(), v.clone())))
                     .map_err(|e| e.to_string())?,
@@ -118,16 +141,41 @@ mod tests {
     }
 
     #[test]
-    fn kafka_is_the_default_with_the_add_ons_default_servers() {
+    fn kafka_is_the_default_with_the_shared_default_servers() {
         let s = store(&[]).unwrap();
         assert_eq!(s.name(), "kafka");
-        assert_eq!(kafka(&s).bootstrap_servers, "kafka:19092");
+        assert_eq!(kafka(&s).bootstrap_servers, "broker:19092");
         let s = store(&[
             ("SNODRA_EVENT_STORE", "kafka"),
-            ("SNODRA_KAFKA_BOOTSTRAP", "k1:9092,k2:9092"),
+            ("SNODRA_KAFKA_BOOTSTRAP_SERVERS", "k1:9092,k2:9092"),
         ])
         .unwrap();
         assert_eq!(kafka(&s).bootstrap_servers, "k1:9092,k2:9092");
+        // Blank is unset: the default applies.
+        let s = store(&[("SNODRA_KAFKA_BOOTSTRAP_SERVERS", " ")]).unwrap();
+        assert_eq!(kafka(&s).bootstrap_servers, "broker:19092");
+    }
+
+    #[test]
+    fn the_old_bootstrap_variable_is_refused_naming_its_replacement() {
+        for vars in [
+            vec![("SNODRA_KAFKA_BOOTSTRAP", "k1:9092")],
+            vec![
+                ("SNODRA_KAFKA_BOOTSTRAP", "k1:9092"),
+                ("SNODRA_KAFKA_BOOTSTRAP_SERVERS", "k1:9092"),
+            ],
+        ] {
+            let err = store(&vars).unwrap_err();
+            assert!(
+                err.contains(
+                    "SNODRA_KAFKA_BOOTSTRAP is no longer read, use SNODRA_KAFKA_BOOTSTRAP_SERVERS"
+                ),
+                "{err}"
+            );
+        }
+        // Blank is unset: the old name is only refused when set.
+        let s = store(&[("SNODRA_KAFKA_BOOTSTRAP", " ")]).unwrap();
+        assert_eq!(kafka(&s).bootstrap_servers, "broker:19092");
     }
 
     #[test]
@@ -187,7 +235,7 @@ mod tests {
     #[test]
     fn the_add_on_checks_its_settings_when_the_store_opens() {
         let ok = store(&[
-            ("SNODRA_KAFKA_BOOTSTRAP", "127.0.0.1:1"),
+            ("SNODRA_KAFKA_BOOTSTRAP_SERVERS", "127.0.0.1:1"),
             ("SNODRA_KAFKA_PROPERTY_SECURITY_PROTOCOL", "plaintext"),
         ])
         .unwrap();

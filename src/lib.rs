@@ -355,16 +355,20 @@ mod tests {
     /// Without an endpoint nothing reads the lag gauge: no second event store connection.
     #[test]
     fn the_lag_metric_has_its_own_browser_only_when_metrics_are_exported() {
-        let off = Browsers::open(&settings(&[("SNODRA_KAFKA_BOOTSTRAP", "127.0.0.1:1")])).unwrap();
+        let off = Browsers::open(&settings(&[(
+            "SNODRA_KAFKA_BOOTSTRAP_SERVERS",
+            "127.0.0.1:1",
+        )]))
+        .unwrap();
         assert!(off.lag.is_none());
         let on = Browsers::open(&settings(&[
-            ("SNODRA_KAFKA_BOOTSTRAP", "127.0.0.1:1"),
+            ("SNODRA_KAFKA_BOOTSTRAP_SERVERS", "127.0.0.1:1"),
             ("SNODRA_OTLP_ENDPOINT", "http://127.0.0.1:4317"),
         ]))
         .unwrap();
         assert!(on.lag.is_some());
         let zero = Browsers::open(&settings(&[
-            ("SNODRA_KAFKA_BOOTSTRAP", "127.0.0.1:1"),
+            ("SNODRA_KAFKA_BOOTSTRAP_SERVERS", "127.0.0.1:1"),
             ("SNODRA_OTLP_ENDPOINT", "http://127.0.0.1:4317"),
             ("SNODRA_EVENT_BROWSER_LAG_INTERVAL_MS", "0"),
         ]))

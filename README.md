@@ -42,7 +42,7 @@ gone. The browser only reads; it never writes to the event store.
 ```sh
 docker run --rm \
   -e SNODRA_SERVER_ADDRESS=static://snodra-server:7000 \
-  -e SNODRA_KAFKA_BOOTSTRAP=kafka:9092 \
+  -e SNODRA_KAFKA_BOOTSTRAP_SERVERS=kafka:9092 \
   snodra/snodra-event-browser:0.4.0
 ```
 
@@ -55,7 +55,7 @@ A RabbitMQ Streams event store instead of Kafka: the same image, with
 | `SNODRA_SERVER_ADDRESS` | the server's gRPC target (`static://host:port`, a list, or `dns:///name:port`) |
 | `SNODRA_SERVER_TOKEN_FILE`, `SNODRA_SERVER_TLS*` | credentials and TLS for a secured server |
 | `SNODRA_EVENT_STORE` | the store it reads: `kafka` (the default) or `rabbitmq-streams` |
-| `SNODRA_KAFKA_BOOTSTRAP` | the Kafka event store's bootstrap |
+| `SNODRA_KAFKA_BOOTSTRAP_SERVERS` | the Kafka event store's bootstrap (`broker:19092` by default; the old `SNODRA_KAFKA_BOOTSTRAP` is refused, naming this one) |
 | `SNODRA_RABBITMQ_*` | the RabbitMQ Streams add-on's settings: `_HOSTS`, `_PORT`, `_VIRTUAL_HOST`, `_USERNAME`, `_PASSWORD` (`_PASSWORD_FILE`), `_TLS` with `_TLS_CA_FILE`, `_LOAD_BALANCER`, `_MANAGEMENT_URL` with its credentials (the lag view needs it to list live readers) and `_KNOWN_SUBSCRIPTIONS` |
 | `SNODRA_EVENT_BROWSER_*` | sources, page size, tail buffering, retention |
 | `SNODRA_OTLP_ENDPOINT` | traces and metrics (`snodra_event_browser_*`) |
