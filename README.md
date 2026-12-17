@@ -43,7 +43,7 @@ gone. The browser only reads; it never writes to the event store.
 docker run --rm \
   -e SNODRA_SERVER_ADDRESS=static://snodra-server:7000 \
   -e SNODRA_KAFKA_BOOTSTRAP_SERVERS=kafka:9092 \
-  snodra/snodra-event-browser:0.4.0
+  snodra/snodra-event-browser:0.5.0
 ```
 
 A RabbitMQ Streams event store instead of Kafka: the same image, with
