@@ -192,23 +192,23 @@ pub async fn serve(
     let started = async {
         SnodraMessaging::builder(config)
             .await?
-            .query::<SearchRequest, _, _>(move |request, ctx| {
+            .query_handler::<SearchRequest, _, _>(move |request, ctx| {
                 let h = search.clone();
                 async move { answered("search", &ctx, h.search(request).await) }
             })
-            .query::<GetRequest, _, _>(move |request, ctx| {
+            .query_handler::<GetRequest, _, _>(move |request, ctx| {
                 let h = get.clone();
                 async move { answered("get", &ctx, h.get(request).await) }
             })
-            .query::<SourcesRequest, _, _>(move |request, ctx| {
+            .query_handler::<SourcesRequest, _, _>(move |request, ctx| {
                 let h = sources.clone();
                 async move { answered("sources", &ctx, h.sources(request).await) }
             })
-            .query::<LagRequest, _, _>(move |request, ctx| {
+            .query_handler::<LagRequest, _, _>(move |request, ctx| {
                 let h = lag.clone();
                 async move { answered("lag", &ctx, h.lag(request).await) }
             })
-            .streaming_query::<TailRequest, _, _, _>(move |request, ctx| {
+            .streaming_query_handler::<TailRequest, _, _, _>(move |request, ctx| {
                 let h = tail.clone();
                 async move {
                     answered("tail", &ctx, h.tail(request).await)

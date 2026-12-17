@@ -30,13 +30,6 @@ pub const KNOWN: [&str; 2] = [
     snodra_messaging_rabbitmq::NAME,
 ];
 
-/// The Kafka bootstrap servers' shared variable (`SNODRA_KAFKA_BOOTSTRAP_SERVERS`).
-const BOOTSTRAP_SERVERS_VAR: &str = "SNODRA_KAFKA_BOOTSTRAP_SERVERS";
-/// The old Kafka bootstrap variable, refused naming the shared one.
-const OLD_BOOTSTRAP_VAR: &str = "SNODRA_KAFKA_BOOTSTRAP";
-/// The bootstrap servers when `SNODRA_KAFKA_BOOTSTRAP_SERVERS` is unset.
-const DEFAULT_BOOTSTRAP_SERVERS: &str = "broker:19092";
-
 /// The event store chosen and its connection. Its `Debug` never prints a property's value (a
 /// password, for example): the add-on's configuration shows the names only.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -54,24 +47,10 @@ impl StoreSettings {
     ) -> Result<Self, String> {
         let name = get("SNODRA_EVENT_STORE").unwrap_or_else(|| KNOWN[0].to_string());
         match name.as_str() {
-            snodra_messaging_kafka::NAME => {
-                if get(OLD_BOOTSTRAP_VAR).is_some() {
-                    return Err(format!(
-                        "{OLD_BOOTSTRAP_VAR} is no longer read, use {BOOTSTRAP_SERVERS_VAR}"
-                    ));
-                }
-                // The library the browser is built against still reads the old variable name:
-                // translate the shared name onto it, with the suite's default.
-                let mut vars = vars.clone();
-                vars.remove(OLD_BOOTSTRAP_VAR);
-                vars.remove(BOOTSTRAP_SERVERS_VAR);
-                vars.insert(
-                    OLD_BOOTSTRAP_VAR.to_string(),
-                    get(BOOTSTRAP_SERVERS_VAR)
-                        .unwrap_or_else(|| DEFAULT_BOOTSTRAP_SERVERS.to_string()),
-                );
-                Ok(StoreSettings::Kafka(KafkaConfig::from_vars(vars)))
-            }
+            snodra_messaging_kafka::NAME => Ok(StoreSettings::Kafka(
+                KafkaConfig::from_vars(vars.iter().map(|(k, v)| (k.clone(), v.clone())))
+                    .map_err(|e| e.to_string())?,
+            )),
             snodra_messaging_rabbitmq::NAME => Ok(StoreSettings::RabbitmqStreams(
                 RabbitConfig::from_vars(vars.iter().map(|(k, v)| (k.clone(), v.clone())))
                     .map_err(|e| e.to_string())?,

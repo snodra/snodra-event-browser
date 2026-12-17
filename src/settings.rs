@@ -292,11 +292,7 @@ mod tests {
             ("SNODRA_EVENT_BROWSER_TIMEOUT_MS", "600000", "at most"),
             ("SNODRA_EVENT_BROWSER_MAX_SEARCHES", "1025", "at most 1024"),
             ("SNODRA_EVENT_BROWSER_MAX_TAILS", "0", "must be positive"),
-            (
-                "SNODRA_EVENT_BROWSER_TAIL_DURATION_MS",
-                "10",
-                "at least 1 s",
-            ),
+            ("SNODRA_EVENT_BROWSER_TAIL_DURATION_MS", "10", "at least 1s"),
             ("SNODRA_EVENT_BROWSER_TAIL_BUFFER", "65537", "at most 65536"),
             (
                 "SNODRA_EVENT_BROWSER_MAX_PAYLOAD_BYTES",
